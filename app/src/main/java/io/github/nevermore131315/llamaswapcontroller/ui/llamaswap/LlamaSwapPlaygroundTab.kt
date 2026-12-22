@@ -134,6 +134,14 @@ internal fun LlamaSwapPlaygroundTab(
             }
         }
 
+        if (state.paused) {
+            Text(
+                text = stringResource(R.string.llamaswap_playground_paused_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = spacing.md),
+            )
+        }
         Composer(state = state, onInput = onInput, onSend = onSend, onStop = onStop)
     }
 }

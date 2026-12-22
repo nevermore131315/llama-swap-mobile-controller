@@ -30,6 +30,8 @@ private class FakePerformanceApi : LlamaSwapPerformanceApi {
     var error: Exception? = null
     val ticks = mutableListOf<String>()
     val calls = mutableListOf<String?>()
+    var rejectCursor = false
+    var waiting = emptyList<String>()
 
     fun addTick(second: Int) {
         ticks += "2026-10-24T18:00:%02d.5-05:00".format(second)
@@ -38,6 +40,7 @@ private class FakePerformanceApi : LlamaSwapPerformanceApi {
     override suspend fun performance(after: String?): LlamaSwapPerformance {
         calls += after
         error?.let { throw it }
+        if (rejectCursor && after != null) throw LlamaSwapHttpException(400, "invalid 'after'")
         if (!enabled) return LlamaSwapPerformance(enabled = false)
         val newer = if (after == null) ticks else ticks.filter { it > after }
         return LlamaSwapPerformance(
@@ -50,6 +53,7 @@ private class FakePerformanceApi : LlamaSwapPerformanceApi {
                     )
                 },
             sysStats = newer.map { LlamaSwapSysStat(timestamp = it, cpuUtilPerCore = listOf(10.0, 30.0)) },
+            waitingForModel = waiting,
         )
     }
 }
@@ -171,6 +175,40 @@ class LlamaSwapPerformanceViewModelTest {
             assertEquals(listOf<String?>(null, null), api.calls)
             assertFalse(vm.uiState.value.isRefreshing)
             assertEquals(1, vm.uiState.value.history.sys.size)
+            vm.stop()
+        }
+
+    @Test
+    fun `a rejected cursor falls back to the full history`() =
+        runTest(dispatcher) {
+            api.addTick(0)
+            val vm = newVm()
+            vm.start()
+            runCurrent()
+
+            // The server was updated while the tab was open and no longer accepts the old format.
+            api.rejectCursor = true
+            api.addTick(5)
+            advanceTimeBy(15_001)
+            assertEquals(listOf(null, "2026-10-24T18:00:00.5-05:00", null), api.calls)
+            assertNull(vm.uiState.value.loadError)
+            assertEquals(2, vm.uiState.value.history.sys.size)
+            vm.stop()
+        }
+
+    @Test
+    fun `sleeping gpu monitors are reported and cleared`() =
+        runTest(dispatcher) {
+            api.addTick(0)
+            api.waiting = listOf("nvidia-smi")
+            val vm = newVm()
+            vm.start()
+            runCurrent()
+            assertTrue(vm.uiState.value.gpuMonitoringAsleep)
+
+            api.waiting = emptyList()
+            advanceTimeBy(15_001)
+            assertFalse(vm.uiState.value.gpuMonitoringAsleep)
             vm.stop()
         }
 

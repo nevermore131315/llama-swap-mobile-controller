@@ -13,6 +13,11 @@ sealed interface LlamaSwapAction {
     ) : LlamaSwapAction
 
     data object UnloadAll : LlamaSwapAction
+
+    /** Unload everything and reject requests until [Resume]. */
+    data object Pause : LlamaSwapAction
+
+    data object Resume : LlamaSwapAction
 }
 
 /**
@@ -31,7 +36,8 @@ object EvictionPolicy {
         return when (action) {
             is LlamaSwapAction.Load -> active.filter { it.id != action.modelId }
             is LlamaSwapAction.Unload -> active.filter { it.id == action.modelId }
-            LlamaSwapAction.UnloadAll -> active
+            LlamaSwapAction.UnloadAll, LlamaSwapAction.Pause -> active
+            LlamaSwapAction.Resume -> emptyList()
         }
     }
 }

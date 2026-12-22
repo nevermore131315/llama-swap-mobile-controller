@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -53,6 +54,8 @@ data class PlaygroundUiState(
     val messages: List<PlaygroundMessage> = emptyList(),
     val input: String = "",
     val confirm: PlaygroundConfirm? = null,
+    /** Inference is paused on the server, which would reject a message. */
+    val paused: Boolean = false,
 ) {
     /** Models offered in the picker: local, and unlisted ones only while they are running. */
     val pickable: List<LlamaSwapModel>
@@ -72,7 +75,7 @@ data class PlaygroundUiState(
 
     val isStreaming: Boolean get() = messages.any { it.status == PlaygroundStatus.STREAMING }
 
-    val canSend: Boolean get() = !isStreaming && input.isNotBlank() && selectedModelId != null
+    val canSend: Boolean get() = !paused && !isStreaming && input.isNotBlank() && selectedModelId != null
 
     fun displayName(id: String): String = models.firstOrNull { it.id == id }?.displayName ?: id
 }
@@ -88,6 +91,7 @@ class LlamaSwapPlaygroundViewModel(
     private val api: LlamaSwapChatApi = LlamaSwapChatHttpClient(baseUrl = { settings.baseUrl.value }),
     private val lock: PlaygroundStreamLock = PlaygroundStreamLock.shared,
     private val clock: () -> Long = LlamaSwapClock::nowMs,
+    paused: Flow<Boolean> = flowOf(false),
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(PlaygroundUiState())
     val uiState: StateFlow<PlaygroundUiState> = _uiState.asStateFlow()
@@ -97,6 +101,7 @@ class LlamaSwapPlaygroundViewModel(
 
     init {
         viewModelScope.launch { models.collect { list -> _uiState.update { it.copy(models = list) } } }
+        viewModelScope.launch { paused.collect { on -> _uiState.update { it.copy(paused = on) } } }
     }
 
     fun setInput(text: String) {
@@ -132,7 +137,7 @@ class LlamaSwapPlaygroundViewModel(
             return
         }
         _uiState.update { it.copy(confirm = null) }
-        if (_uiState.value.isStreaming) return
+        if (_uiState.value.isStreaming || _uiState.value.paused) return
         start(pending.modelId, pending.text)
     }
 

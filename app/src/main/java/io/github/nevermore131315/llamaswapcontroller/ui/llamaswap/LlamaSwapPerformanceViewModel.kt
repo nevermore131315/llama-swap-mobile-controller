@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.LlamaSwapHttpClient
 import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.LlamaSwapHttpException
+import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.LlamaSwapPerformance
 import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.LlamaSwapPerformanceApi
 import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.LlamaSwapSettings
 import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.PerformanceHistory
@@ -40,6 +41,8 @@ data class LlamaSwapPerformanceUiState(
     val loadError: String? = null,
     /** Set when the server itself cannot provide this feature; takes display priority over [loadError]. */
     val unsupported: PerformanceApiGap? = null,
+    /** GPU monitoring sleeps until a model is loaded (v278+): GPU readings shown are the last ones. */
+    val gpuMonitoringAsleep: Boolean = false,
 ) {
     val hasSnapshot: Boolean get() = enabled != null || unsupported != null
 }
@@ -102,8 +105,8 @@ class LlamaSwapPerformanceViewModel(
         fetchLock.withLock {
             try {
                 val state = _uiState.value
-                val after = if (full || state.enabled != true) null else state.history.newestTimestamp
-                val response = api.performance(after = after)
+                val cursor = if (full || state.enabled != true) null else state.history.newestTimestamp
+                val (after, response) = fetch(cursor)
                 _uiState.update {
                     if (!response.enabled) {
                         it.copy(enabled = false, history = PerformanceHistory(), loadError = null, unsupported = null)
@@ -114,6 +117,7 @@ class LlamaSwapPerformanceViewModel(
                             unsupported = null,
                             history = mergePerformance(base, response, WINDOW_MS),
                             loadError = null,
+                            gpuMonitoringAsleep = response.waitingForModel.isNotEmpty(),
                         )
                     }
                 }
@@ -149,7 +153,21 @@ class LlamaSwapPerformanceViewModel(
             }
         }
 
+    /**
+     * Fetches from [cursor], or everything if the server rejects it: llama-swap v278 changed the
+     * `?after=` format, so a cursor from before a server update is a 400 afterwards. Returns the
+     * cursor the response actually answers.
+     */
+    private suspend fun fetch(cursor: String?): Pair<String?, LlamaSwapPerformance> =
+        try {
+            cursor to api.performance(after = cursor)
+        } catch (e: LlamaSwapHttpException) {
+            if (cursor == null || e.code != HTTP_BAD_REQUEST) throw e
+            null to api.performance(after = null)
+        }
+
     companion object {
+        private const val HTTP_BAD_REQUEST = 400
         const val POLL_INTERVAL_MS = 15_000L
 
         /** llama-swap's ring buffer holds one hour; keep the same span client-side. */

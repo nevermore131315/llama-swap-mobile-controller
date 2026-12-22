@@ -35,6 +35,11 @@ interface LlamaSwapApi {
 
     suspend fun unloadAll()
 
+    /** Unloads every local model and rejects requests until [resume]. Needs llama-swap v268+. */
+    suspend fun pause()
+
+    suspend fun resume()
+
     /** GET /api/events. Completes normally when the server closes the stream; errors on failure. */
     fun events(): Flow<LlamaSwapEvent>
 }
@@ -58,7 +63,8 @@ interface LlamaSwapActivityApi {
 interface LlamaSwapPerformanceApi {
     /**
      * GET /api/performance. [after] (a timestamp previously returned by the server, sent verbatim)
-     * fetches only newer samples; null fetches the whole buffered history. A disabled monitor
+     * fetches only newer samples; null fetches the whole buffered history. Its format differs
+     * between llama-swap versions, which answer 400 to the other's. A disabled monitor
      * (HTTP 503 with `{"enabled":false}`) is returned as `enabled = false`, not thrown.
      */
     suspend fun performance(after: String? = null): LlamaSwapPerformance
@@ -90,8 +96,8 @@ class LlamaSwapHttpClient(
     // Event stream: llama-swap sends nothing while idle, so reads must not time out.
     private val stream: OkHttpClient = http.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).build()
 
-    // Loading a large model can take minutes; the response arrives only once it is ready.
-    private val loader: OkHttpClient =
+    // Loading or stopping a large model can take minutes; the response arrives only once it is done.
+    private val slow: OkHttpClient =
         http
             .newBuilder()
             .readTimeout(LOAD_TIMEOUT_MINUTES, TimeUnit.MINUTES)
@@ -129,7 +135,7 @@ class LlamaSwapHttpClient(
                 .build()
         val failure =
             withContext(Dispatchers.IO) {
-                loader
+                slow
                     .newCall(
                         Request
                             .Builder()
@@ -149,6 +155,10 @@ class LlamaSwapHttpClient(
     override suspend fun unload(modelId: String) = post(url("api", "models", "unload", modelId))
 
     override suspend fun unloadAll() = post(url("api", "models", "unload"))
+
+    override suspend fun pause() = post(url("api", "models", "pause"))
+
+    override suspend fun resume() = post(url("api", "models", "resume"))
 
     override suspend fun activity(
         limit: Int,
@@ -175,7 +185,7 @@ class LlamaSwapHttpClient(
         val target =
             url("api", "performance")
                 .newBuilder()
-                .apply { if (!after.isNullOrBlank()) addQueryParameter("after", after) }
+                .apply { if (!after.isNullOrBlank()) addQueryParameter("after", withOverlap(after)) }
                 .build()
         val body =
             rest
@@ -200,8 +210,17 @@ class LlamaSwapHttpClient(
                     response.requireSuccess()
                     response.body.string()
                 }
-        return LlamaSwapJson.decodeFromString(LlamaSwapPerformance.serializer(), body)
+        return parsePerformance(body)
     }
+
+    /**
+     * v278+ monitors run on separate clocks and publish samples several seconds after their
+     * timestamp, so a sample older than the newest one already seen can still arrive. Ask for a
+     * little more than needed; [mergePerformance] drops the repeats. Older servers (RFC 3339)
+     * stamp every sample as they store it and need no overlap.
+     */
+    private fun withOverlap(after: String): String =
+        after.toLongOrNull()?.let { (it - PERFORMANCE_OVERLAP_MS).coerceAtLeast(0).toString() } ?: after
 
     override fun events(): Flow<LlamaSwapEvent> =
         callbackFlow {
@@ -253,7 +272,7 @@ class LlamaSwapHttpClient(
 
     private suspend fun post(url: HttpUrl) {
         withContext(Dispatchers.IO) {
-            rest
+            slow
                 .newCall(
                     Request
                         .Builder()
@@ -276,6 +295,7 @@ class LlamaSwapHttpClient(
         const val LOAD_TIMEOUT_MINUTES = 15L
         const val MAX_ACTIVITY_LIMIT = 999
         const val HTTP_UNAVAILABLE = 503
+        const val PERFORMANCE_OVERLAP_MS = 20_000L
     }
 }
 

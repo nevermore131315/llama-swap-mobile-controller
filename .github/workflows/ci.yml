@@ -44,7 +44,7 @@ jobs:
       # A green test task with zero executed tests is a failure, not a pass.
       - name: Require executed tests
         env:
-          MIN_TESTS: '114'
+          MIN_TESTS: '131'
         run: |
           python3 - <<'EOF'
           import glob, os, sys, xml.etree.ElementTree as ET

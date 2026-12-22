@@ -80,7 +80,13 @@ data class LlamaSwapModelsUiState(
     val actionError: LlamaSwapActionError? = null,
     /** The Playground is streaming: load/unload actions are locked so they can't kill the reply. */
     val playgroundStreaming: Boolean = false,
+    /** The server is rejecting inference requests; null while unknown or unsupported (before v268). */
+    val paused: Boolean? = null,
+    /** A pause or resume request is in flight. A pause returns only once every model has stopped. */
+    val pausePending: Boolean = false,
 ) {
+    val isPaused: Boolean get() = paused == true
+
     /** Local models to list: unlisted ones only while they are occupying the group. */
     val visibleModels: List<LlamaSwapModel>
         get() = models.filter { !it.isPeer && (!it.unlisted || it.isActive) }
@@ -162,6 +168,7 @@ class LlamaSwapModelsViewModel(
                     when (event) {
                         is LlamaSwapEvent.ModelStatus -> applyModels(event.models)
                         is LlamaSwapEvent.Activity -> _activityEvents.tryEmit(event.id)
+                        is LlamaSwapEvent.PauseChanged -> _uiState.update { it.copy(paused = event.paused) }
                         is LlamaSwapEvent.Other -> Unit
                     }
                 }
@@ -236,6 +243,7 @@ class LlamaSwapModelsViewModel(
     /** Fires [action] at once unless it would stop a running model, in which case it asks first. */
     fun request(action: LlamaSwapAction) {
         if (streamLock.streaming.value) return
+        if (action is LlamaSwapAction.Load && _uiState.value.isPaused) return
         val evicted = EvictionPolicy.evictedBy(action, _uiState.value.models)
         if (evicted.isEmpty()) {
             perform(action)
@@ -291,6 +299,11 @@ class LlamaSwapModelsViewModel(
                 if (state.unloadAllPending) return
                 _uiState.update { it.copy(unloadAllPending = true) }
             }
+
+            LlamaSwapAction.Pause, LlamaSwapAction.Resume -> {
+                if (state.pausePending) return
+                _uiState.update { it.copy(pausePending = true) }
+            }
         }
         actionScope.launch {
             try {
@@ -298,6 +311,18 @@ class LlamaSwapModelsViewModel(
                     is LlamaSwapAction.Load -> api.load(action.modelId)
                     is LlamaSwapAction.Unload -> api.unload(action.modelId)
                     LlamaSwapAction.UnloadAll -> api.unloadAll()
+                    LlamaSwapAction.Pause -> api.pause()
+                    LlamaSwapAction.Resume -> api.resume()
+                }
+                // While live, the event stream reports the change, in order with anyone else's.
+                if (action is LlamaSwapAction.Pause || action is LlamaSwapAction.Resume) {
+                    _uiState.update {
+                        if (it.connection == LlamaSwapConnection.Live) {
+                            it
+                        } else {
+                            it.copy(paused = action is LlamaSwapAction.Pause)
+                        }
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -324,6 +349,10 @@ class LlamaSwapModelsViewModel(
 
                         LlamaSwapAction.UnloadAll -> {
                             it.copy(unloadAllPending = false)
+                        }
+
+                        LlamaSwapAction.Pause, LlamaSwapAction.Resume -> {
+                            it.copy(pausePending = false)
                         }
                     }
                 }

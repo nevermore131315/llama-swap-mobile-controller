@@ -115,6 +115,29 @@ class LlamaSwapPlaygroundViewModelTest {
         }
 
     @Test
+    fun `nothing is sent while inference is paused`() =
+        runTest(dispatcher) {
+            val paused = MutableStateFlow(true)
+            val vm =
+                LlamaSwapPlaygroundViewModel(
+                    settings = InMemoryLlamaSwapSettings("http://localhost:8080"),
+                    models = models,
+                    api = api,
+                    lock = lock,
+                    paused = paused,
+                )
+            runCurrent()
+            vm.say("hi")
+            runCurrent()
+            assertTrue(api.requests.isEmpty())
+            assertEquals("the draft is kept", "hi", vm.uiState.value.input)
+
+            paused.value = false
+            runCurrent()
+            assertTrue(vm.uiState.value.canSend)
+        }
+
+    @Test
     fun `sending to the running model streams without asking and holds the lock`() =
         runTest(dispatcher) {
             val vm = newVm()
@@ -374,6 +397,14 @@ class LlamaSwapModelsPlaygroundLockTest {
 
             override suspend fun unloadAll() {
                 calls += "unloadAll"
+            }
+
+            override suspend fun pause() {
+                calls += "pause"
+            }
+
+            override suspend fun resume() {
+                calls += "resume"
             }
 
             override fun events(): Flow<LlamaSwapEvent> = emptyFlow()

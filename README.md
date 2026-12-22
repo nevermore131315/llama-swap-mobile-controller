@@ -22,7 +22,7 @@ Five tabs, all fed by llama-swap's own HTTP API:
 
 | Tab | What it does |
 |---|---|
-| **Models** | Lists every configured model and whether it's running. Load or unload any of them. Before a load evicts a running model, the app asks you to confirm. |
+| **Models** | Lists every configured model and whether it's running. Load or unload any of them. Before a load evicts a running model, the app asks you to confirm. Pause inference to unload everything and keep it unloaded until you resume (llama-swap v268+). |
 | **Activity** | Shows requests through the proxy as they happen (`/api/metrics/activity`, updated from `/api/events`). |
 | **Playground** | Streams a chat with a model, rendering Markdown, LaTeX, and highlighted code. |
 | **Logs** | Shows the proxy's log stream, filterable by All / Proxy / Upstream / HTTP, with a pause button. |
@@ -33,7 +33,7 @@ There's no account, no cloud service, and no telemetry. The app only talks to th
 ## Requirements
 
 - Android 8.0 (API 26) or newer.
-- A llama-swap server your phone can reach. Development and testing used llama-swap **v265**. Older versions may not have the `/api/events` or `/api/performance` endpoints that some tabs use.
+- A llama-swap server your phone can reach. Development and testing used llama-swap **v265** and **v282**. Older versions may not have the `/api/events` or `/api/performance` endpoints that some tabs use.
 - The app sends **no authentication**. Plain `http://` is allowed because the app is meant for trusted networks such as your LAN or a Tailscale tailnet. Don't expose llama-swap to the public internet just to use this app.
 
 ## Install
@@ -88,7 +88,7 @@ Gradle builds with a JDK 21 toolchain and downloads one automatically if you don
 
 ### About the test fixtures
 
-The JSON files in `app/src/test/resources/llamaswap/` are real responses captured from a home llama-swap v265 server, used to test the parsers against real output. Identifying values are redacted: GPU UUIDs are zeroed and network interface names are replaced. They're test data only and never ship in the APK.
+The JSON files in `app/src/test/resources/llamaswap/` are real responses captured from a home llama-swap server (v265 and v282, as named), used to test the parsers against real output. Identifying values are redacted: GPU UUIDs are zeroed and network interface names are replaced. They're test data only and never ship in the APK.
 
 ## Credits and license
 

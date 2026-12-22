@@ -79,6 +79,7 @@ fun LlamaSwapScreen(
             LlamaSwapPlaygroundViewModel(
                 settings = LlamaSwapSettingsStore.get(context),
                 models = viewModel.uiState.map { it.models },
+                paused = viewModel.uiState.map { it.isPaused },
             )
         }
     val playgroundState by playgroundViewModel.uiState.collectAsStateWithLifecycle()

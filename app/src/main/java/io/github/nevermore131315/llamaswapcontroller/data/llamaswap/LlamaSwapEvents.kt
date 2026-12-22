@@ -18,6 +18,14 @@ sealed interface LlamaSwapEvent {
         val id: Long,
     ) : LlamaSwapEvent
 
+    /**
+     * Inference was paused or resumed for the whole server. Also part of every stream's initial
+     * messages from v268 on, so never receiving one means the server cannot pause.
+     */
+    data class PauseChanged(
+        val paused: Boolean,
+    ) : LlamaSwapEvent
+
     /** Any other message type (uiConfig, profileChanged, inflight, …), kept for liveness only. */
     data class Other(
         val type: String,
@@ -36,6 +44,11 @@ internal data class LlamaSwapEnvelope(
 )
 
 @Serializable
+internal data class LlamaSwapPauseState(
+    val paused: Boolean,
+)
+
+@Serializable
 internal data class LlamaSwapActivityId(
     val id: Long = 0,
 )
@@ -43,6 +56,7 @@ internal data class LlamaSwapActivityId(
 object LlamaSwapEventParser {
     const val TYPE_MODEL_STATUS = "modelStatus"
     const val TYPE_ACTIVITY = "activity"
+    const val TYPE_PAUSE = "pauseChanged"
 
     private val modelListSerializer = ListSerializer(LlamaSwapModel.serializer())
 
@@ -61,6 +75,11 @@ object LlamaSwapEventParser {
                     ?.id
             // An undecodable id still means "something new was logged": refresh with id 0.
             return LlamaSwapEvent.Activity(id ?: 0)
+        }
+        if (envelope.type == TYPE_PAUSE) {
+            return runCatching { LlamaSwapJson.decodeFromString(LlamaSwapPauseState.serializer(), envelope.data) }
+                .getOrNull()
+                ?.let { LlamaSwapEvent.PauseChanged(it.paused) }
         }
         if (envelope.type != TYPE_MODEL_STATUS) return LlamaSwapEvent.Other(envelope.type)
         val models =

@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Warning
@@ -25,6 +26,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -80,7 +82,15 @@ internal fun LlamaSwapModelsTab(
     state.confirm?.let { ConfirmDialog(state, it, onConfirm, onDismissConfirm) }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        ConnectionBar(state = state, now = now, onUnloadAll = { onAction(LlamaSwapAction.UnloadAll) })
+        ConnectionBar(
+            state = state,
+            now = now,
+            onUnloadAll = { onAction(LlamaSwapAction.UnloadAll) },
+            onPause = { onAction(LlamaSwapAction.Pause) },
+        )
+        if (state.isPaused) {
+            PausedBanner(resumeEnabled = !state.pausePending, onResume = { onAction(LlamaSwapAction.Resume) })
+        }
         if (state.playgroundStreaming) PlaygroundLockNote()
         when {
             !state.hasSnapshot && state.loadError != null -> {
@@ -141,6 +151,7 @@ private fun ConnectionBar(
     state: LlamaSwapModelsUiState,
     now: Long,
     onUnloadAll: () -> Unit,
+    onPause: () -> Unit,
 ) {
     val spacing = LocalSpacing.current
     val status = LocalAppStatusColors.current
@@ -214,6 +225,42 @@ private fun ConnectionBar(
         ) {
             Text(stringResource(R.string.llamaswap_action_unload_all))
         }
+        // Hidden on servers that never reported a pause state: they have no pause endpoint.
+        if (state.paused == false) {
+            IconButton(onClick = onPause, enabled = !state.pausePending && !state.playgroundStreaming) {
+                Icon(Icons.Filled.Pause, contentDescription = stringResource(R.string.llamaswap_action_pause))
+            }
+        }
+    }
+}
+
+/** Shown while the server rejects inference, so an idle GPU is not mistaken for a fault. */
+@Composable
+private fun PausedBanner(
+    resumeEnabled: Boolean,
+    onResume: () -> Unit,
+) {
+    val spacing = LocalSpacing.current
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.md, vertical = spacing.sm),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+    ) {
+        Row(modifier = Modifier.padding(spacing.md), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.llamaswap_paused_title),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(
+                    text = stringResource(R.string.llamaswap_paused_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Spacer(Modifier.width(spacing.sm))
+            FilledTonalButton(onClick = onResume, enabled = resumeEnabled) {
+                Text(stringResource(R.string.llamaswap_action_resume))
+            }
+        }
     }
 }
 
@@ -280,7 +327,10 @@ private fun ModelCard(
                     }
 
                     else -> {
-                        FilledTonalButton(onClick = { onAction(LlamaSwapAction.Load(model.id)) }, enabled = !locked) {
+                        FilledTonalButton(
+                            onClick = { onAction(LlamaSwapAction.Load(model.id)) },
+                            enabled = !locked && !state.isPaused,
+                        ) {
                             Text(stringResource(R.string.llamaswap_action_load))
                         }
                     }
@@ -368,16 +418,20 @@ private fun ConfirmDialog(
             LlamaSwapAction.UnloadAll -> {
                 stringResource(R.string.llamaswap_confirm_unload_all_title)
             }
+
+            LlamaSwapAction.Pause, LlamaSwapAction.Resume -> {
+                stringResource(R.string.llamaswap_confirm_pause_title)
+            }
         }
     EvictionConfirmDialog(
         title = title,
         evicted = confirm.evicted,
         confirmLabel =
             stringResource(
-                if (action is LlamaSwapAction.Load) {
-                    R.string.llamaswap_confirm_load
-                } else {
-                    R.string.llamaswap_confirm_unload
+                when (action) {
+                    is LlamaSwapAction.Load -> R.string.llamaswap_confirm_load
+                    LlamaSwapAction.Pause -> R.string.llamaswap_confirm_pause
+                    else -> R.string.llamaswap_confirm_unload
                 },
             ),
         onConfirm = onConfirm,
@@ -467,6 +521,14 @@ private fun actionErrorText(
 
         LlamaSwapAction.UnloadAll -> {
             stringResource(R.string.llamaswap_error_action_unload_all, error.message)
+        }
+
+        LlamaSwapAction.Pause -> {
+            stringResource(R.string.llamaswap_error_action_pause, error.message)
+        }
+
+        LlamaSwapAction.Resume -> {
+            stringResource(R.string.llamaswap_error_action_resume, error.message)
         }
     }
 

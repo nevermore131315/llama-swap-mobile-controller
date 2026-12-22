@@ -178,6 +178,10 @@
     <string name="llamaswap_action_load">Load</string>
     <string name="llamaswap_action_unload">Unload</string>
     <string name="llamaswap_action_unload_all">Unload all</string>
+    <string name="llamaswap_action_pause">Pause inference</string>
+    <string name="llamaswap_action_resume">Resume</string>
+    <string name="llamaswap_paused_title">Inference paused</string>
+    <string name="llamaswap_paused_desc">Models stay unloaded and llama-swap rejects requests until you resume.</string>
     <string name="llamaswap_action_requesting">Requesting…</string>
     <string name="llamaswap_action_unloading">Unloading…</string>
     <string name="llamaswap_loading_elapsed">Loading, %1$s</string>
@@ -190,16 +194,20 @@
     <string name="llamaswap_error_action_load">Load %1$s failed: %2$s</string>
     <string name="llamaswap_error_action_unload">Unload %1$s failed: %2$s</string>
     <string name="llamaswap_error_action_unload_all">Unload all failed: %1$s</string>
+    <string name="llamaswap_error_action_pause">Pause failed: %1$s</string>
+    <string name="llamaswap_error_action_resume">Resume failed: %1$s</string>
 
     <string name="llamaswap_confirm_load_title">Swap to %1$s?</string>
     <string name="llamaswap_confirm_unload_title">Unload %1$s?</string>
     <string name="llamaswap_confirm_unload_all_title">Unload all models?</string>
+    <string name="llamaswap_confirm_pause_title">Pause all inference?</string>
     <plurals name="llamaswap_confirm_evicts">
         <item quantity="one">This will stop the running model:</item>
         <item quantity="other">This will stop %1$d running models:</item>
     </plurals>
     <string name="llamaswap_confirm_load">Load and stop</string>
     <string name="llamaswap_confirm_unload">Unload</string>
+    <string name="llamaswap_confirm_pause">Pause and stop</string>
     <string name="llamaswap_confirm_cancel">Cancel</string>
 
     <!-- Activity tab -->
@@ -307,6 +315,8 @@
     <string name="llamaswap_perf_power">Power</string>
     <string name="llamaswap_perf_percent">%1$d%%</string>
     <string name="llamaswap_perf_watts">%1$d W</string>
+    <string name="llamaswap_perf_watts_limit">%1$d / %2$d W</string>
+    <string name="llamaswap_perf_gpu_asleep">GPU monitoring sleeps until a model is loaded. GPU numbers are the last readings.</string>
     <string name="llamaswap_perf_vram">VRAM</string>
     <string name="llamaswap_perf_used_total">%1$s / %2$s GiB · %3$d%%</string>
     <string name="llamaswap_perf_system">System</string>
@@ -325,6 +335,7 @@
 
     <!-- Playground tab -->
     <string name="llamaswap_playground_lock_note">Playground is streaming · load and unload are paused</string>
+    <string name="llamaswap_playground_paused_note">Inference is paused. Resume it on the Models tab to chat.</string>
     <string name="llamaswap_playground_model">Model</string>
     <string name="llamaswap_playground_no_models">No models available</string>
     <string name="llamaswap_playground_new_chat">New chat</string>

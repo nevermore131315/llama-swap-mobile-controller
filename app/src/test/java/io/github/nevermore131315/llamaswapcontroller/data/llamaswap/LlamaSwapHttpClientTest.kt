@@ -135,6 +135,19 @@ class LlamaSwapHttpClientTest {
         }
 
     @Test
+    fun `pause and resume POST to the global endpoints`() =
+        runBlocking {
+            server.enqueue(MockResponse().setBody("""{"paused":true}"""))
+            server.enqueue(MockResponse().setBody("""{"paused":false}"""))
+
+            client.pause()
+            client.resume()
+
+            assertEquals("POST /api/models/pause", server.takeRequest().let { "${it.method} ${it.path}" })
+            assertEquals("POST /api/models/resume", server.takeRequest().let { "${it.method} ${it.path}" })
+        }
+
+    @Test
     fun `http errors surface as LlamaSwapHttpException`() =
         runBlocking {
             server.enqueue(MockResponse().setResponseCode(404).setBody("model not found"))
@@ -237,7 +250,7 @@ class LlamaSwapHttpClientTest {
             assertEquals("2026-10-24T18:42:25.708780744-05:00", second.requestUrl?.queryParameter("after"))
 
             // Go's url.Query() decodes a raw '+' as a space, so positive offsets must be escaped.
-            server.enqueue(MockResponse().setBody("""{"enabled":true}"""))
+            server.enqueue(MockResponse().setBody("""{"enabled":true,"gpu_stats":[],"sys_stats":[]}"""))
             client.performance(after = "2026-10-24T23:42:25+02:00")
             val encoded =
                 server
@@ -246,6 +259,14 @@ class LlamaSwapHttpClientTest {
                     ?.encodedQuery
                     .orEmpty()
             assertTrue(encoded, encoded.contains("%2B02") && !encoded.contains("+"))
+        }
+
+    @Test
+    fun `performance millisecond cursor overlaps to catch late samples`() =
+        runBlocking {
+            server.enqueue(MockResponse().setBody("""{"enabled":true,"devices":[],"series":[]}"""))
+            client.performance(after = "1797982774926")
+            assertEquals("1797982754926", server.takeRequest().requestUrl?.queryParameter("after"))
         }
 
     @Test

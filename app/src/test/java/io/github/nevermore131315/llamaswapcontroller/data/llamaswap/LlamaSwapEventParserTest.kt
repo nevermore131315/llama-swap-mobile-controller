@@ -65,6 +65,20 @@ class LlamaSwapEventParserTest {
     }
 
     @Test
+    fun `pauseChanged is decoded, tolerating extra fields`() {
+        // First payload is verbatim from v282; later versions add per-model locks.
+        assertEquals(
+            LlamaSwapEvent.PauseChanged(false),
+            LlamaSwapEventParser.parsePayload("""{"type":"pauseChanged","data":"{\"paused\":false}"}"""),
+        )
+        assertEquals(
+            LlamaSwapEvent.PauseChanged(true),
+            LlamaSwapEventParser.parsePayload("""{"type":"pauseChanged","data":"{\"paused\":true,\"x\":[]}"}"""),
+        )
+        assertNull(LlamaSwapEventParser.parsePayload("""{"type":"pauseChanged","data":"{}"}"""))
+    }
+
+    @Test
     fun `malformed payloads are skipped not thrown`() {
         assertNull(LlamaSwapEventParser.parsePayload("not json"))
         assertNull(LlamaSwapEventParser.parsePayload("""{"type":"modelStatus","data":"[{broken"}"""))

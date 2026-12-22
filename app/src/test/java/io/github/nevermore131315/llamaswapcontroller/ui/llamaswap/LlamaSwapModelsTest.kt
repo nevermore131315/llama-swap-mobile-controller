@@ -160,6 +160,14 @@ private class FakeLlamaSwapApi : LlamaSwapApi {
         calls += "unloadAll"
     }
 
+    override suspend fun pause() {
+        calls += "pause"
+    }
+
+    override suspend fun resume() {
+        calls += "resume"
+    }
+
     override fun events(): Flow<LlamaSwapEvent> {
         eventsCalls++
         return events.receiveAsFlow()
@@ -349,6 +357,62 @@ class LlamaSwapModelsViewModelTest {
                 vm.uiState.value.confirm!!
                     .action,
             )
+            vm.stop()
+        }
+
+    @Test
+    fun `pause is unknown until the server reports it, then follows the stream`() =
+        runTest(dispatcher) {
+            val vm = newVm()
+            vm.start()
+            push(model("a"))
+            runCurrent()
+            assertNull(vm.uiState.value.paused)
+
+            api.events.send(LlamaSwapEvent.PauseChanged(false))
+            runCurrent()
+            assertEquals(false, vm.uiState.value.paused)
+
+            vm.request(LlamaSwapAction.Pause)
+            runCurrent()
+            assertEquals(listOf("pause"), api.calls)
+            assertEquals("the stream decides while live", false, vm.uiState.value.paused)
+
+            api.events.send(LlamaSwapEvent.PauseChanged(true))
+            runCurrent()
+            assertTrue(vm.uiState.value.isPaused)
+            vm.request(LlamaSwapAction.Load("a"))
+            runCurrent()
+            assertEquals("no load while paused", listOf("pause"), api.calls)
+
+            vm.request(LlamaSwapAction.Resume)
+            runCurrent()
+            assertEquals(listOf("pause", "resume"), api.calls)
+            vm.stop()
+        }
+
+    @Test
+    fun `pause with running models asks first and names them`() =
+        runTest(dispatcher) {
+            val vm = newVm()
+            vm.start()
+            push(model("a", "ready"), model("b"))
+            runCurrent()
+
+            vm.request(LlamaSwapAction.Pause)
+            runCurrent()
+            assertEquals(
+                listOf("a"),
+                vm.uiState.value.confirm!!
+                    .evicted
+                    .map { it.id },
+            )
+            assertTrue(api.calls.isEmpty())
+
+            vm.confirm()
+            runCurrent()
+            assertEquals(listOf("pause"), api.calls)
+            assertTrue(!vm.uiState.value.pausePending)
             vm.stop()
         }
 

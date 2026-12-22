@@ -113,7 +113,7 @@ internal fun LlamaSwapPerformanceTab(
                 verticalArrangement = listItemSpacing,
             ) {
                 item(key = "status") { PerfStatusLine(state) }
-                items(history.gpus, key = { "gpu-${it.id}" }) { GpuCard(it) }
+                items(history.gpus, key = { "gpu-${it.key}" }) { GpuCard(it) }
                 if (history.sys.isNotEmpty()) {
                     item(key = "sys") { SystemCard(history.sys) }
                 }
@@ -167,6 +167,13 @@ private fun PerfStatusLine(state: LlamaSwapPerformanceUiState) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (state.gpuMonitoringAsleep) {
+            Text(
+                text = stringResource(R.string.llamaswap_perf_gpu_asleep),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         // With data on screen a failed poll must not hide it; say so instead.
         state.loadError?.let { error ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -241,7 +248,16 @@ private fun GpuCard(gpu: GpuSeries) {
             if (gpu.hasPower) {
                 StatCell(
                     R.string.llamaswap_perf_power,
-                    stringResource(R.string.llamaswap_perf_watts, PerformanceFormat.whole(latest.powerW)),
+                    if (latest.powerLimitW > 0) {
+                        stringResource(
+                            R.string.llamaswap_perf_watts_limit,
+                            PerformanceFormat.whole(latest.powerW),
+                            PerformanceFormat.whole(latest.powerLimitW),
+                        )
+                    } else {
+                        stringResource(R.string.llamaswap_perf_watts, PerformanceFormat.whole(latest.powerW))
+                    },
+                    weight = 1.5f,
                 )
             }
         }
