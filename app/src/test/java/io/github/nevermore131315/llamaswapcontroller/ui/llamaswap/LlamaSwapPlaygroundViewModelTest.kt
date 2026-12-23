@@ -1,15 +1,19 @@
 package io.github.nevermore131315.llamaswapcontroller.ui.llamaswap
 
 import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.InMemoryLlamaSwapSettings
+import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.InMemoryPlaygroundParamsStore
 import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.LlamaSwapApi
 import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.LlamaSwapChatApi
 import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.LlamaSwapChatDelta
+import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.LlamaSwapChatImage
 import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.LlamaSwapChatMessage
 import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.LlamaSwapEvent
 import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.LlamaSwapModel
 import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.LlamaSwapState
 import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.LlamaSwapStreamException
 import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.LlamaSwapVersion
+import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.PlaygroundParam
+import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.PlaygroundParamEntry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -42,13 +46,16 @@ private fun m(
 private class FakeChatApi : LlamaSwapChatApi {
     var deltas = Channel<LlamaSwapChatDelta>(Channel.UNLIMITED)
     val requests = mutableListOf<Pair<String, List<LlamaSwapChatMessage>>>()
+    val params = mutableListOf<Map<String, Number>>()
     var cancelled = 0
 
     override fun streamChat(
         modelId: String,
         messages: List<LlamaSwapChatMessage>,
+        params: Map<String, Number>,
     ): Flow<LlamaSwapChatDelta> {
         requests += modelId to messages
+        this.params += params
         val ch = deltas
         return flow { for (d in ch) emit(d) }
             .onCompletion { cause -> if (cause is kotlinx.coroutines.CancellationException) cancelled++ }
@@ -84,6 +91,189 @@ class LlamaSwapPlaygroundViewModelTest {
         runCurrent()
         return vm
     }
+
+    private fun image() = LlamaSwapChatImage(byteArrayOf(1, 2, 3))
+
+    private fun LlamaSwapPlaygroundViewModel.attachAll(vararg images: LlamaSwapChatImage) =
+        attach(images.map { img -> suspend { img } })
+
+    private fun TestScope.reply(text: String) {
+        api.deltas.trySend(LlamaSwapChatDelta.Content(text))
+        api.deltas.close()
+        runCurrent()
+        api.deltas = Channel(Channel.UNLIMITED)
+    }
+
+    @Test
+    fun `an image can be sent alone and stays in the history`() =
+        runTest(dispatcher) {
+            val vm = newVm()
+            val img = image()
+            assertFalse(vm.uiState.value.canSend)
+            vm.attachAll(img)
+            assertFalse("still loading", vm.uiState.value.canSend)
+            runCurrent()
+            assertTrue(vm.uiState.value.canSend)
+
+            vm.send()
+            runCurrent()
+            assertEquals(
+                listOf(LlamaSwapChatMessage("user", "", listOf(img))),
+                api.requests.last().second,
+            )
+            assertTrue(
+                vm.uiState.value.images
+                    .isEmpty(),
+            )
+            reply("a cat")
+
+            vm.say("what colour?")
+            runCurrent()
+            assertEquals(
+                listOf(
+                    LlamaSwapChatMessage("user", "", listOf(img)),
+                    LlamaSwapChatMessage("assistant", "a cat"),
+                    LlamaSwapChatMessage("user", "what colour?"),
+                ),
+                api.requests.last().second,
+            )
+            vm.stop()
+            runCurrent()
+        }
+
+    @Test
+    fun `images are kept through the eviction prompt`() =
+        runTest(dispatcher) {
+            val vm = newVm()
+            val img = image()
+            vm.attachAll(img)
+            runCurrent()
+            vm.pickModel("b")
+            vm.say("look")
+            vm.dismissConfirm()
+            assertEquals(listOf(img), vm.uiState.value.images)
+
+            vm.send()
+            vm.confirmSend()
+            runCurrent()
+            assertEquals(
+                listOf(img),
+                api.requests
+                    .single()
+                    .second
+                    .single()
+                    .images,
+            )
+            vm.stop()
+            runCurrent()
+        }
+
+    @Test
+    fun `extra and unreadable images are reported and the rest kept`() =
+        runTest(dispatcher) {
+            val vm = newVm()
+            vm.attach(listOf(suspend { throw java.io.IOException("nope") }, suspend { image() }))
+            runCurrent()
+            assertEquals(1, vm.uiState.value.images.size)
+            assertEquals(PlaygroundImageError.UNREADABLE, vm.uiState.value.imageError)
+
+            vm.attachAll(image(), image(), image(), image(), image())
+            runCurrent()
+            assertEquals(5, vm.uiState.value.images.size)
+            assertEquals(PlaygroundImageError.TOO_MANY, vm.uiState.value.imageError)
+            assertEquals(0, vm.uiState.value.imagesLoading)
+
+            vm.removeImage(
+                vm.uiState.value.images
+                    .first(),
+            )
+            assertEquals(4, vm.uiState.value.images.size)
+            assertNull(vm.uiState.value.imageError)
+        }
+
+    @Test
+    fun `warns only when images meet a model that reports text only`() =
+        runTest(dispatcher) {
+            var asked = 0
+            val vm =
+                LlamaSwapPlaygroundViewModel(
+                    settings = InMemoryLlamaSwapSettings("http://localhost:8080"),
+                    models = models,
+                    api = api,
+                    lock = lock,
+                    inputModalities = {
+                        asked++
+                        mapOf("a" to listOf("text"))
+                    },
+                )
+            runCurrent()
+            assertEquals("not asked until images are attached", 0, asked)
+            vm.attachAll(image())
+            runCurrent()
+            assertEquals(1, asked)
+            assertTrue(vm.uiState.value.imagesUnsupported)
+            assertTrue("a warning, not a block", vm.uiState.value.canSend)
+            vm.pickModel("b")
+            assertFalse("unknown is not a warning", vm.uiState.value.imagesUnsupported)
+        }
+
+    @Test
+    fun `only switched-on settings are sent, and they are saved`() =
+        runTest(dispatcher) {
+            val store = InMemoryPlaygroundParamsStore()
+            val vm =
+                LlamaSwapPlaygroundViewModel(
+                    settings = InMemoryLlamaSwapSettings("http://localhost:8080"),
+                    models = models,
+                    api = api,
+                    lock = lock,
+                    paramsStore = store,
+                )
+            runCurrent()
+            vm.say("plain")
+            runCurrent()
+            assertEquals(emptyMap<String, Number>(), api.params.last())
+            reply("ok")
+
+            vm.setParam(PlaygroundParam.TEMPERATURE, PlaygroundParamEntry(on = true, text = "0,2"))
+            vm.setParam(PlaygroundParam.TOP_K, PlaygroundParamEntry(on = false, text = "20"))
+            vm.setSystemPrompt(PlaygroundParamEntry(on = true, text = " Be brief. "))
+            vm.say("tuned")
+            runCurrent()
+            assertEquals(mapOf<String, Number>("temperature" to 0.2), api.params.last())
+            assertEquals(
+                listOf("system", "user", "assistant", "user"),
+                api.requests
+                    .last()
+                    .second
+                    .map { it.role },
+            )
+            assertEquals(
+                "Be brief.",
+                api.requests
+                    .last()
+                    .second
+                    .first()
+                    .content,
+            )
+            assertEquals(vm.uiState.value.params, store.load())
+
+            vm.resetParams()
+            assertFalse(vm.uiState.value.params.anyOn)
+            vm.stop()
+            runCurrent()
+        }
+
+    @Test
+    fun `a value that can't be sent blocks sending until fixed or switched off`() =
+        runTest(dispatcher) {
+            val vm = newVm()
+            vm.setInput("hi")
+            vm.setParam(PlaygroundParam.TOP_P, PlaygroundParamEntry(on = true, text = "7"))
+            assertFalse(vm.uiState.value.canSend)
+            vm.setParam(PlaygroundParam.TOP_P, PlaygroundParamEntry(on = false, text = "7"))
+            assertTrue(vm.uiState.value.canSend)
+        }
 
     private fun LlamaSwapPlaygroundViewModel.say(text: String) {
         setInput(text)

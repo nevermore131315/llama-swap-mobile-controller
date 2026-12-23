@@ -24,7 +24,7 @@ Five tabs, all fed by llama-swap's own HTTP API:
 |---|---|
 | **Models** | Lists every configured model and whether it's running. Load or unload any of them. Before a load evicts a running model, the app asks you to confirm. Pause inference to unload everything and keep it unloaded until you resume (llama-swap v268+). |
 | **Activity** | Shows requests through the proxy as they happen (`/api/metrics/activity`, updated from `/api/events`). |
-| **Playground** | Streams a chat with a model, rendering Markdown, LaTeX, and highlighted code. |
+| **Playground** | Streams a chat with a model, rendering Markdown, LaTeX, and highlighted code. Attach photos to test vision models, and override temperature, top K, top P, the system prompt and more per message. |
 | **Logs** | Shows the proxy's log stream, filterable by All / Proxy / Upstream / HTTP, with a pause button. |
 | **Performance** | Plots GPU usage, VRAM, temperature, and power, plus server CPU and RAM, polled from `/api/performance`. |
 

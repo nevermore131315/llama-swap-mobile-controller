@@ -108,6 +108,47 @@ class LlamaSwapChatClientTest {
         }
 
     @Test
+    fun `images go as data URL parts and settings as top-level numbers`() =
+        runBlocking {
+            server.enqueue(streamResponse(sse("[DONE]")))
+            client()
+                .streamChat(
+                    MODEL,
+                    listOf(
+                        LlamaSwapChatMessage("system", "Be brief."),
+                        LlamaSwapChatMessage("user", "what is this", listOf(LlamaSwapChatImage(byteArrayOf(1, 2, 3)))),
+                    ),
+                    mapOf("temperature" to 0.2, "top_k" to 20L),
+                ).toList()
+
+            val json = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+            assertEquals("0.2", json["temperature"].toString())
+            assertEquals("20", json["top_k"].toString())
+            assertFalse("top_p" in json)
+            val messages = json["messages"]!!.jsonArray
+            assertEquals("\"Be brief.\"", messages[0].jsonObject["content"].toString())
+            assertEquals(
+                """[{"type":"text","text":"what is this"},""" +
+                    """{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,AQID"}}]""",
+                messages[1].jsonObject["content"].toString(),
+            )
+        }
+
+    @Test
+    fun `input modalities list only the models that report them`() =
+        runBlocking {
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"data":[{"id":"a","architecture":{"input_modalities":["text"]}},{"id":"b"}]}""",
+                ),
+            )
+            assertEquals(
+                mapOf("a" to listOf("text")),
+                LlamaSwapHttpClient(baseUrl = { base }, http = OkHttpClient()).inputModalities(),
+            )
+        }
+
+    @Test
     fun `error frame mid-stream fails after the partial deltas`() =
         runBlocking {
             server.enqueue(

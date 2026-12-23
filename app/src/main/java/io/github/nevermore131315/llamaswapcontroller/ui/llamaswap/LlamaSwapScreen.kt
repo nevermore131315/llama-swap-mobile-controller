@@ -27,8 +27,10 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.nevermore131315.llamaswapcontroller.R
+import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.LlamaSwapHttpClient
 import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.LlamaSwapSettings
 import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.LlamaSwapSettingsStore
+import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.PlaygroundParamsPrefs
 import io.github.nevermore131315.llamaswapcontroller.ui.common.AppScaffold
 import io.github.nevermore131315.llamaswapcontroller.ui.common.EmptyState
 import io.github.nevermore131315.llamaswapcontroller.ui.common.NavIcon
@@ -80,6 +82,11 @@ fun LlamaSwapScreen(
                 settings = LlamaSwapSettingsStore.get(context),
                 models = viewModel.uiState.map { it.models },
                 paused = viewModel.uiState.map { it.isPaused },
+                paramsStore = PlaygroundParamsPrefs(context),
+                inputModalities = {
+                    LlamaSwapHttpClient(baseUrl = { LlamaSwapSettingsStore.get(context).baseUrl.value })
+                        .inputModalities()
+                },
             )
         }
     val playgroundState by playgroundViewModel.uiState.collectAsStateWithLifecycle()
@@ -198,6 +205,11 @@ fun LlamaSwapScreen(
                             onNewChat = playgroundViewModel::newChat,
                             onConfirm = playgroundViewModel::confirmSend,
                             onDismissConfirm = playgroundViewModel::dismissConfirm,
+                            onAttach = playgroundViewModel::attach,
+                            onRemoveImage = playgroundViewModel::removeImage,
+                            onParam = playgroundViewModel::setParam,
+                            onSystemPrompt = playgroundViewModel::setSystemPrompt,
+                            onResetParams = playgroundViewModel::resetParams,
                         )
                     }
                 }

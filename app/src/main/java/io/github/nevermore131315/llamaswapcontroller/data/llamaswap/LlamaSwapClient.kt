@@ -116,6 +116,17 @@ class LlamaSwapHttpClient(
     override suspend fun version(): LlamaSwapVersion =
         LlamaSwapJson.decodeFromString(LlamaSwapVersion.serializer(), getString(url("api", "version")))
 
+    /**
+     * What each model says it accepts ("text", "image", …), from GET /v1/models. Models that don't
+     * say are left out; many only do once they have been loaded.
+     */
+    suspend fun inputModalities(): Map<String, List<String>> =
+        LlamaSwapJson
+            .decodeFromString(LlamaSwapModelList.serializer(), getString(url("v1", "models")))
+            .data
+            .associate { it.id to it.architecture?.inputModalities.orEmpty() }
+            .filterValues { it.isNotEmpty() }
+
     override suspend fun models(): List<LlamaSwapModel> {
         val list = LlamaSwapJson.decodeFromString(LlamaSwapModelList.serializer(), getString(url("v1", "models")))
         val running = LlamaSwapJson.decodeFromString(LlamaSwapRunningList.serializer(), getString(url("running")))

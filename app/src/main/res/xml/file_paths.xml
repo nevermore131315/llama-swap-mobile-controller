@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Playground "Take photo": the camera app writes here; deleted once the photo is attached. -->
+    <cache-path
+        name="camera"
+        path="camera/" />
+</paths>

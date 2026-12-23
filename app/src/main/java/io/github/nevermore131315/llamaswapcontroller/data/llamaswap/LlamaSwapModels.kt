@@ -37,6 +37,12 @@ internal data class LlamaSwapModelListEntry(
     val id: String = "",
     val name: String = "",
     val description: String = "",
+    val architecture: LlamaSwapArchitecture? = null,
+)
+
+@Serializable
+internal data class LlamaSwapArchitecture(
+    @SerialName("input_modalities") val inputModalities: List<String> = emptyList(),
 )
 
 /** GET /running. */

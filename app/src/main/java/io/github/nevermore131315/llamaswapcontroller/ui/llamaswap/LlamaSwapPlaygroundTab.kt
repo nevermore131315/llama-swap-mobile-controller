@@ -26,6 +26,9 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -53,8 +56,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.nevermore131315.llamaswapcontroller.R
+import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.LlamaSwapChatImage
 import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.LlamaSwapModel
 import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.LlamaSwapState
+import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.PlaygroundParam
+import io.github.nevermore131315.llamaswapcontroller.data.llamaswap.PlaygroundParamEntry
 import io.github.nevermore131315.llamaswapcontroller.theme.LocalAppStatusColors
 import io.github.nevermore131315.llamaswapcontroller.theme.LocalSpacing
 import io.github.nevermore131315.llamaswapcontroller.ui.chat.MarkdownText
@@ -70,7 +76,23 @@ internal fun LlamaSwapPlaygroundTab(
     onNewChat: () -> Unit,
     onConfirm: () -> Unit,
     onDismissConfirm: () -> Unit,
+    onAttach: (List<suspend () -> LlamaSwapChatImage>) -> Unit,
+    onRemoveImage: (LlamaSwapChatImage) -> Unit,
+    onParam: (PlaygroundParam, PlaygroundParamEntry) -> Unit,
+    onSystemPrompt: (PlaygroundParamEntry) -> Unit,
+    onResetParams: () -> Unit,
 ) {
+    var showParams by rememberSaveable { mutableStateOf(false) }
+    if (showParams) {
+        PlaygroundParamsSheet(
+            params = state.params,
+            onParam = onParam,
+            onSystemPrompt = onSystemPrompt,
+            onReset = onResetParams,
+            onDismiss = { showParams = false },
+        )
+    }
+
     val spacing = LocalSpacing.current
     val now = rememberTickingNow(active = state.messages.any { it.awaitingFirstToken })
 
@@ -142,7 +164,18 @@ internal fun LlamaSwapPlaygroundTab(
                 modifier = Modifier.padding(horizontal = spacing.md),
             )
         }
-        Composer(state = state, onInput = onInput, onSend = onSend, onStop = onStop)
+        PlaygroundNotes(state)
+        if (state.images.isNotEmpty() || state.imagesLoading > 0) {
+            DraftImages(images = state.images, loading = state.imagesLoading, onRemove = onRemoveImage)
+        }
+        Composer(
+            state = state,
+            onInput = onInput,
+            onSend = onSend,
+            onStop = onStop,
+            onAttach = onAttach,
+            onOpenParams = { showParams = true },
+        )
     }
 }
 
@@ -217,12 +250,17 @@ private fun UserBubble(message: PlaygroundMessage) {
             shape = MaterialTheme.shapes.large,
             modifier = Modifier.widthIn(max = 320.dp),
         ) {
-            SelectionContainer {
-                Text(
-                    text = message.content,
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(horizontal = spacing.md, vertical = spacing.sm),
-                )
+            Column {
+                if (message.images.isNotEmpty()) SentImages(message.images)
+                if (message.content.isNotEmpty()) {
+                    SelectionContainer {
+                        Text(
+                            text = message.content,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(horizontal = spacing.md, vertical = spacing.sm),
+                        )
+                    }
+                }
             }
         }
     }
@@ -373,6 +411,8 @@ private fun Composer(
     onInput: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
+    onAttach: (List<suspend () -> LlamaSwapChatImage>) -> Unit,
+    onOpenParams: () -> Unit,
 ) {
     val spacing = LocalSpacing.current
     Row(
@@ -383,6 +423,24 @@ private fun Composer(
             value = state.input,
             onValueChange = onInput,
             placeholder = { Text(stringResource(R.string.llamaswap_playground_input_hint)) },
+            leadingIcon = { AttachMenu(onAttach = onAttach) },
+            trailingIcon = {
+                IconButton(onClick = onOpenParams) {
+                    BadgedBox(badge = { if (state.params.anyOn) Badge() }) {
+                        Icon(
+                            Icons.Filled.Tune,
+                            contentDescription =
+                                stringResource(
+                                    if (state.params.anyOn) {
+                                        R.string.llamaswap_playground_params_active
+                                    } else {
+                                        R.string.llamaswap_playground_params
+                                    },
+                                ),
+                        )
+                    }
+                }
+            },
             maxLines = 6,
             shape = MaterialTheme.shapes.large,
             modifier = Modifier.weight(1f),

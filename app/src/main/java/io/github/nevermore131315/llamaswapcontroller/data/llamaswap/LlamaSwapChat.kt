@@ -6,13 +6,18 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
-import kotlinx.serialization.Serializable
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -20,22 +25,62 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import java.util.Base64
 import java.util.concurrent.TimeUnit
 
-/** One message of an OpenAI-style chat history. [role] is "user" or "assistant". */
-@Serializable
+/** A JPEG to send with a message. Compared by identity: the bytes are never modified. */
+class LlamaSwapChatImage(
+    val jpeg: ByteArray,
+) {
+    fun toDataUrl(): String = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(jpeg)
+}
+
+/** One message of an OpenAI-style chat history. [role] is "system", "user" or "assistant". */
 data class LlamaSwapChatMessage(
     val role: String,
     val content: String,
+    val images: List<LlamaSwapChatImage> = emptyList(),
 )
 
-@Serializable
-internal data class LlamaSwapChatRequest(
-    val model: String,
-    val messages: List<LlamaSwapChatMessage>,
-    // No default: LlamaSwapJson does not encode defaults, and stream must always be sent.
-    val stream: Boolean,
-)
+/**
+ * The request body. [params] (sampler settings and limits) are added as top-level fields; anything
+ * absent is left to the server's own configuration.
+ */
+internal fun chatRequestBody(
+    modelId: String,
+    messages: List<LlamaSwapChatMessage>,
+    params: Map<String, Number>,
+): JsonObject =
+    buildJsonObject {
+        params.forEach { (name, value) -> put(name, value) }
+        put("model", modelId)
+        putJsonArray("messages") { messages.forEach { add(it.toJson()) } }
+        put("stream", true)
+    }
+
+private fun LlamaSwapChatMessage.toJson(): JsonObject =
+    buildJsonObject {
+        put("role", role)
+        if (images.isEmpty()) {
+            // Plain string, not parts: some servers and chat templates only accept that for text.
+            put("content", content)
+            return@buildJsonObject
+        }
+        putJsonArray("content") {
+            if (content.isNotBlank()) {
+                addJsonObject {
+                    put("type", "text")
+                    put("text", content)
+                }
+            }
+            images.forEach { image ->
+                addJsonObject {
+                    put("type", "image_url")
+                    putJsonObject("image_url") { put("url", image.toDataUrl()) }
+                }
+            }
+        }
+    }
 
 /** A piece of a streamed assistant reply. */
 sealed interface LlamaSwapChatDelta {
@@ -59,10 +104,12 @@ interface LlamaSwapChatApi {
     /**
      * POST /v1/chat/completions with `stream: true`. Emits deltas until `data: [DONE]` or the
      * server closes the stream. Cancelling the collector cancels the HTTP call (Stop).
+     * [params] are extra request fields such as `temperature`.
      */
     fun streamChat(
         modelId: String,
         messages: List<LlamaSwapChatMessage>,
+        params: Map<String, Number> = emptyMap(),
     ): Flow<LlamaSwapChatDelta>
 }
 
@@ -133,14 +180,14 @@ class LlamaSwapChatHttpClient(
     override fun streamChat(
         modelId: String,
         messages: List<LlamaSwapChatMessage>,
+        params: Map<String, Number>,
     ): Flow<LlamaSwapChatDelta> =
         callbackFlow {
+            // Encoding images takes a while; keep it off the collector's (UI) thread.
             val body =
-                LlamaSwapJson
-                    .encodeToString(
-                        LlamaSwapChatRequest.serializer(),
-                        LlamaSwapChatRequest(modelId, messages, stream = true),
-                    ).toRequestBody(JSON)
+                withContext(Dispatchers.IO) {
+                    chatRequestBody(modelId, messages, params).toString().toRequestBody(JSON)
+                }
             val call =
                 stream.newCall(
                     Request
