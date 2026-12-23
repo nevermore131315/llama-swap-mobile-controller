@@ -1,0 +1,5 @@
+- Performance tab works with llama-swap v278 and newer
+- Pause and resume all inference
+- Playground: attach photos, set sampler options and a system prompt
+- Tabs no longer slide under the status bar
+- Slow unloads no longer reported as failed
